@@ -199,8 +199,8 @@ const CAMERAS = [
   {"id":65, "nom":"Valls",                         "lat":41.2944, "lon":1.2528}
 ];
 
-const API_DIRECT = "https://api.ccma.cat/beauties?_format=json&llista=totes&cache=180&version=2.0";
-const API_PROXY  = "https://corsproxy.io/?" + encodeURIComponent(API_DIRECT);
+const API_DIRECT = "https://beauties-proxy.birdofscript.workers.dev/";
+const API_PROXY  = API_DIRECT;   // el Worker ja fa de proxy correcte
 const CDN_BASE   = "https://statics.3cat.cat";
 
 // ── Telegram Web App init ─────────────────────────────────────────────────
