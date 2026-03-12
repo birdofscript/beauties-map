@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beauties 3cat</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--tg-theme-bg-color, #1c1c1e);
+      color: var(--tg-theme-text-color, #ffffff);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #map {
+      flex: 1;
+      width: 100%;
+    }
+
+    /* ── Panel inferior ─────────────────────────────────────── */
+    #panel {
+      background: var(--tg-theme-secondary-bg-color, #2c2c2e);
+      border-top: 1px solid rgba(255,255,255,0.1);
+      padding: 12px 16px 16px;
+      max-height: 55dvh;
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #panel.visible { display: flex; }
+
+    #panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    #panel-title {
+      font-size: 16px;
+      font-weight: 600;
+    }
+    #btn-close {
+      background: none;
+      border: none;
+      color: var(--tg-theme-hint-color, #8e8e93);
+      font-size: 22px;
+      cursor: pointer;
+      line-height: 1;
+      padding: 0 4px;
+    }
+
+    #panel-photo {
+      width: 100%;
+      border-radius: 10px;
+      object-fit: cover;
+      max-height: 200px;
+      display: none;
+      background: #000;
+    }
+    #panel-photo.visible { display: block; }
+
+    #panel-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .badge {
+      background: var(--tg-theme-bg-color, #1c1c1e);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    #btn-refresh {
+      background: var(--tg-theme-button-color, #2196F3);
+      color: var(--tg-theme-button-text-color, #fff);
+      border: none;
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+    }
+    #btn-refresh:active { opacity: 0.8; }
+
+    /* ── Loading overlay ────────────────────────────────────── */
+    #loading {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.6);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 9999;
+      display: none;
+    }
+    #loading.visible { display: flex; }
+    .spinner {
+      width: 40px; height: 40px;
+      border: 4px solid rgba(255,255,255,0.2);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Pin personalitzat ──────────────────────────────────── */
+    .cam-pin {
+      width: 32px; height: 32px;
+      background: #2196F3;
+      border: 2px solid #fff;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .cam-pin:hover { background: #FF9800; }
+    .cam-pin.active { background: #FF9800; }
+    .cam-pin .icon {
+      transform: rotate(45deg);
+      display: flex; align-items: center; justify-content: center;
+      width: 100%; height: 100%;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="panel">
+  <div id="panel-header">
+    <span id="panel-title">—</span>
+    <button id="btn-close">×</button>
+  </div>
+  <img id="panel-photo" alt="Fotograma càmera" />
+  <div id="panel-meta"></div>
+  <button id="btn-refresh">🔄  Actualitzar fotograma</button>
+</div>
+
+<div id="loading"><div class="spinner"></div></div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Telegram Web App SDK -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<script>
+// ── Dades de les càmeres (id, nom, lat, lon) ──────────────────────────────
+const CAMERAS = [
+  {"id":1,  "nom":"Barcelona, Port Olímpic",      "lat":41.3870, "lon":2.1829},
+  {"id":3,  "nom":"Sant Joan Despí, TV3",          "lat":41.3762, "lon":2.0630},
+  {"id":4,  "nom":"Perpinyà",                      "lat":42.6987, "lon":2.8945},
+  {"id":5,  "nom":"Vic",                           "lat":41.9343, "lon":2.2515},
+  {"id":6,  "nom":"Santuari de Queralt",           "lat":41.8893, "lon":2.3208},
+  {"id":7,  "nom":"Montserrat",                    "lat":41.5810, "lon":1.8355},
+  {"id":9,  "nom":"L'Estartit",                    "lat":42.0544, "lon":3.1939},
+  {"id":10, "nom":"Vilanova i la Geltrú",          "lat":41.2267, "lon":1.7349},
+  {"id":11, "nom":"Girona",                        "lat":41.9886, "lon":2.8259},
+  {"id":12, "nom":"Vall de Núria 2.000",           "lat":42.3500, "lon":2.1333},
+  {"id":13, "nom":"La Molina 1.700",               "lat":42.3673, "lon":1.9369},
+  {"id":14, "nom":"Masella 1.900",                 "lat":42.3833, "lon":1.9500},
+  {"id":16, "nom":"Boí-Taüll 2.030",              "lat":42.5017, "lon":0.8900},
+  {"id":17, "nom":"Vielha",                        "lat":42.6967, "lon":0.7850},
+  {"id":18, "nom":"Baqueira-Beret 2.500",          "lat":42.6400, "lon":0.6400},
+  {"id":19, "nom":"Lleida",                        "lat":41.6149, "lon":0.6285},
+  {"id":20, "nom":"Tarragona",                     "lat":41.1169, "lon":1.2444},
+  {"id":21, "nom":"Tortosa",                       "lat":40.8182, "lon":0.4892},
+  {"id":22, "nom":"Amposta",                       "lat":40.7073, "lon":0.5856},
+  {"id":26, "nom":"Manresa",                       "lat":41.7376, "lon":1.8298},
+  {"id":27, "nom":"Roses",                         "lat":42.2565, "lon":3.1859},
+  {"id":32, "nom":"L'Ametlla de Mar",              "lat":40.9064, "lon":0.8128},
+  {"id":36, "nom":"Calafell",                      "lat":41.3276, "lon":1.6738},
+  {"id":37, "nom":"Balaguer",                      "lat":41.7700, "lon":0.7722},
+  {"id":39, "nom":"Cambrils",                      "lat":41.3391, "lon":1.1948},
+  {"id":40, "nom":"Espot Esquí 2.300",             "lat":42.5597, "lon":1.2089},
+  {"id":43, "nom":"Port del Comte 1.800",          "lat":42.2578, "lon":1.7025},
+  {"id":44, "nom":"Ripoll",                        "lat":42.1976, "lon":2.1875},
+  {"id":45, "nom":"Sant Boi de Llobregat",         "lat":41.3668, "lon":1.9707},
+  {"id":52, "nom":"Capdella - la Vall Fosca",      "lat":42.3600, "lon":0.9900},
+  {"id":53, "nom":"Barcelona, Arts Santa Mònica",  "lat":41.3830, "lon":2.1729},
+  {"id":56, "nom":"Platja d'Aro",                  "lat":41.8238, "lon":3.0832},
+  {"id":57, "nom":"Vallter 2.300",                 "lat":42.3670, "lon":2.2410},
+  {"id":59, "nom":"Terrassa, MNACTEC",             "lat":41.5632, "lon":2.0087},
+  {"id":60, "nom":"Igualada",                      "lat":41.5767, "lon":1.6141},
+  {"id":61, "nom":"L'Ampolla",                     "lat":40.7194, "lon":0.5986},
+  {"id":62, "nom":"Vilafranca del Penedès",        "lat":41.3575, "lon":1.7067},
+  {"id":63, "nom":"La Torre de l'Espanyol",        "lat":41.7600, "lon":1.4950},
+  {"id":64, "nom":"Arbeca",                        "lat":41.5833, "lon":0.4417},
+  {"id":65, "nom":"Valls",                         "lat":41.2944, "lon":1.2528}
+];
+
+const API_BASE  = "https://api.ccma.cat/beauties?_format=json&llista=totes&cache=180&version=2.0";
+const CDN_BASE  = "https://statics.3cat.cat";
+
+// ── Telegram Web App init ─────────────────────────────────────────────────
+const tg = window.Telegram?.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+}
+
+// ── Mapa ─────────────────────────────────────────────────────────────────
+const map = L.map("map", {
+  center: [41.7, 1.5],
+  zoom: 7,
+  zoomControl: true,
+  attributionControl: false,
+});
+
+L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+  maxZoom: 19,
+}).addTo(map);
+
+// ── Estat ─────────────────────────────────────────────────────────────────
+let activeCamId   = null;
+let activeMarker  = null;
+let allCamData    = {};   // id -> dades API (carregades lazy)
+
+// ── Pins ──────────────────────────────────────────────────────────────────
+const markers = {};
+
+function makePinIcon(active) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="cam-pin${active ? " active" : ""}"><div class="icon">📷</div></div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 32],
+    popupAnchor: [0, -34],
+  });
+}
+
+CAMERAS.forEach(cam => {
+  const marker = L.marker([cam.lat, cam.lon], { icon: makePinIcon(false) })
+    .addTo(map)
+    .on("click", () => openCamera(cam.id));
+  markers[cam.id] = marker;
+});
+
+// ── Obrir càmera ──────────────────────────────────────────────────────────
+async function openCamera(camId) {
+  // Deselecciona l'anterior
+  if (activeMarker) activeMarker.setIcon(makePinIcon(false));
+
+  activeCamId  = camId;
+  activeMarker = markers[camId];
+  activeMarker.setIcon(makePinIcon(true));
+
+  showLoading(true);
+  try {
+    await loadCamData();
+    renderPanel(camId);
+  } finally {
+    showLoading(false);
+  }
+}
+
+async function loadCamData() {
+  const resp = await fetch(API_BASE);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const json = await resp.json();
+  let items = json?.resposta?.items?.item || [];
+  if (!Array.isArray(items)) items = [items];
+  items.forEach(item => { allCamData[item.id] = item; });
+}
+
+function renderPanel(camId) {
+  const cam  = CAMERAS.find(c => c.id === camId);
+  const data = allCamData[camId] || {};
+
+  // Títol
+  document.getElementById("panel-title").textContent = cam?.nom || `Càmera ${camId}`;
+
+  // Foto
+  const photo = document.getElementById("panel-photo");
+  const snaps = data.snapshots || [];
+  const snapArr = Array.isArray(snaps) ? snaps : [snaps];
+  const gran = snapArr.find(s => s.format === "gran") || snapArr[0];
+  if (gran?.fitxer) {
+    photo.src = CDN_BASE + gran.fitxer + "?t=" + Date.now();
+    photo.classList.add("visible");
+    photo.onerror = () => photo.classList.remove("visible");
+  } else {
+    photo.classList.remove("visible");
+  }
+
+  // Metadades
+  const meta = document.getElementById("panel-meta");
+  meta.innerHTML = "";
+  const badges = [
+    data.temperatura_actual ? `🌡️ ${data.temperatura_actual}°C` : null,
+    (data.direccio_vent && data.forca_vent)
+      ? `💨 ${data.direccio_vent} F${data.forca_vent}` : null,
+    data.humitat ? `💧 ${data.humitat}%` : null,
+    data.pressio ? `🔵 ${data.pressio} hPa` : null,
+    data.temperatura_xafogor ? `🥵 ST ${data.temperatura_xafogor}°C` : null,
+    data.temperatura_windchill ? `🥶 WC ${data.temperatura_windchill}°C` : null,
+  ].filter(Boolean);
+
+  badges.forEach(text => {
+    const span = document.createElement("span");
+    span.className = "badge";
+    span.textContent = text;
+    meta.appendChild(span);
+  });
+
+  document.getElementById("panel").classList.add("visible");
+}
+
+// ── Botons ────────────────────────────────────────────────────────────────
+document.getElementById("btn-close").addEventListener("click", () => {
+  document.getElementById("panel").classList.remove("visible");
+  if (activeMarker) activeMarker.setIcon(makePinIcon(false));
+  activeMarker = null;
+  activeCamId  = null;
+});
+
+document.getElementById("btn-refresh").addEventListener("click", async () => {
+  if (!activeCamId) return;
+  showLoading(true);
+  try {
+    allCamData = {};   // força re-fetch
+    await loadCamData();
+    renderPanel(activeCamId);
+  } finally {
+    showLoading(false);
+  }
+});
+
+// ── Loading ───────────────────────────────────────────────────────────────
+function showLoading(show) {
+  document.getElementById("loading").classList.toggle("visible", show);
+}
+</script>
+</body>
+</html>
