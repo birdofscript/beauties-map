@@ -131,8 +131,8 @@
       width: 100%; height: 100%;
       font-size: 14px;
     }
-    /* Tiles OSM enfosquides (CARTO ara demana API key) */
-    .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+    /* Fons Esri Dark Gray; si falla, OSM enfosquit (CARTO demana API key) */
+    .osm-dark { filter: grayscale(1) invert(1) brightness(0.75) contrast(1.15) sepia(0.25) hue-rotate(180deg); }
   </style>
 </head>
 <body>
@@ -220,10 +220,22 @@ const map = L.map("map", {
   attributionControl: true,
 });
 
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+const _esriDark = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap',
+  maxNativeZoom: 16,
   maxZoom: 19,
 }).addTo(map);
+// Fallback: si Esri falla repetidament, passa a OSM amb filtre fosc
+let _tileErrs = 0;
+_esriDark.on('tileerror', () => {
+  if (++_tileErrs !== 4) return;
+  map.removeLayer(_esriDark);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19,
+    className: 'osm-dark',
+  }).addTo(map);
+});
 
 // ── Estat ─────────────────────────────────────────────────────────────────
 let activeCamId   = null;
